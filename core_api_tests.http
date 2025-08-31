@@ -1,0 +1,129 @@
+### 🧪 API VERIFICATION SUITE - CAR Document Embedding System
+# @baseUrl = http://localhost:5000
+# @apiKey = {{API_KEY_FROM_ENV}}
+# @clientId = {{CLIENT_ID_FROM_ENV}}
+
+### 🔍 1. HEALTH CHECK (Critical First Verification)
+GET {{baseUrl}}/health
+X-API-KEY: {{apiKey}}
+
+> {%
+    // Verify response structure
+    client.test("Status code is 200", function () {
+        client.assert(response.status === 200, "Response status is not 200");
+    });
+    // Verify CAR capabilities
+    const responseJson = response.json;
+    client.test("CAR processing available", function () {
+        client.assert(responseJson.car_processing === "available", 
+            "CAR processing not available");
+    });
+%}
+
+### 🔎 2. SEMANTIC SEARCH TEST (Core Functionality)
+POST {{baseUrl}}/search
+Content-Type: application/json
+X-API-KEY: {{apiKey}}
+
+{
+  "client_id": "{{clientId}}",
+  "query": "renewable energy cost reductions",
+  "top_k": 3,
+  "min_similarity": 0.25,
+  "include_structure": true
+}
+
+> {%
+    // Verify CAR-specific functionality
+    const results = response.json;
+    client.test("CAR structure preserved", function () {
+        // Check if tables are preserved as single chunks
+        const tableResults = results.filter(r => 
+            r.metadata.structure.element_types.includes("table")
+        );
+        client.assert(tableResults.length > 0, 
+            "No table results found (CAR processing may be broken)");
+    });
+    // Verify similarity scores make sense
+    client.test("Similarity scores valid", function () {
+        results.forEach(r => {
+            client.assert(r.similarity >= 0 && r.similarity <= 1,
+                `Invalid similarity score: ${r.similarity}`);
+        });
+    });
+%}
+
+### ➕ 3. DOCUMENT ADDITION TEST (Integration Verification)
+POST {{baseUrl}}/add
+Content-Type: application/json
+X-API-KEY: {{apiKey}}
+
+{
+  "client_id": "{{clientId}}",
+  "document_id": "api_verification",
+  "text": "# Renewable Energy Verification\n\nThis is a test document added via API.\n\n| Energy Source | 2023 Cost |\n|---------------|-----------|\n| Solar         | $0.55/W   |\n| Wind          | $0.39/W   |",
+  "metadata": {
+    "source": "api_verification",
+    "test_id": "car-001"
+  }
+}
+
+> {%
+    // Verify document was processed correctly
+    client.test("Document added successfully", function () {
+        client.assert(response.status === 201, 
+            "Document addition failed");
+    });
+%}
+
+### 🔍 4. VERIFICATION SEARCH (CAR Processing Confirmation)
+# Wait for processing to complete
+@wait = 2000
+
+POST {{baseUrl}}/search
+Content-Type: application/json
+X-API-KEY: {{apiKey}}
+
+{
+  "client_id": "{{clientId}}",
+  "query": "API verification table",
+  "top_k": 1
+}
+
+> {%
+    // Critical CAR verification
+    const results = response.json;
+    client.test("Table preserved as single chunk", function () {
+        // This is the CAR differentiator - tables shouldn't be split
+        const tableContent = results[0].text;
+        client.assert(tableContent.includes("| Energy Source |") && 
+                      tableContent.includes("| Solar         |"),
+            "Table was split across multiple chunks (CAR processing failed)");
+    });
+%}
+
+### 📊 5. METADATA VERIFICATION (Production Readiness Check)
+POST {{baseUrl}}/search
+Content-Type: application/json
+X-API-KEY: {{apiKey}}
+
+{
+  "client_id": "{{clientId}}",
+  "query": "renewable energy",
+  "top_k": 1,
+  "include_structure": true
+}
+
+> {%
+    // Verify CAR metadata is preserved
+    const result = response.json[0];
+    client.test("CAR structure metadata present", function () {
+        client.assert(result.metadata.structure, 
+            "CAR structure metadata missing");
+        client.assert(result.metadata.structure.beautified === true,
+            "Beautification flag missing");
+        client.assert(result.metadata.structure.element_types.includes("table") ||
+                      result.metadata.structure.element_types.includes("heading"),
+            "Document structure not preserved");
+    });
+%}
